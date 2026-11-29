@@ -856,6 +856,21 @@ async function initCustomerDB() {
   await customerSaveQueue;
   console.log('Customer accounts storage: Supabase connected');
 }
+function refreshSmsMatchForPendingPayment(payment, type) {
+  if (!payment || payment.status !== 'pending') return;
+  const event = (customerDB.smsEvents || []).find(x => x.method === payment.method && x.trxId === payment.trxId && ['unmatched','amount_mismatch','needs_manual_verification'].includes(x.status));
+  if (!event || Math.abs(Number(event.amount) - Number(type === 'deposit' ? payment.amount : payment.price)) >= 0.001) return;
+  const exactCount = [
+    ...customerDB.deposits.filter(x => x.status === 'pending' && x.method === event.method && x.trxId === event.trxId && Math.abs(Number(x.amount) - Number(event.amount)) < 0.001),
+    ...customerDB.orderPayments.filter(x => x.status === 'pending' && x.method === event.method && x.trxId === event.trxId && Math.abs(Number(x.price) - Number(event.amount)) < 0.001)
+  ].length;
+  if (exactCount !== 1) { event.status = 'ambiguous_match'; return; }
+  event.status = 'matched_pending_admin_verification';
+  event.matchedPaymentType = type === 'deposit' ? 'deposit' : 'order_payment';
+  event.matchedPaymentId = payment.id;
+  event.matchedUserId = payment.userId;
+  event.matchedAt = new Date().toISOString();
+}
 function saveCustomerDB() {
   const snapshot = JSON.parse(JSON.stringify(customerDB));
   if (USE_SUPABASE) {
@@ -1236,14 +1251,46 @@ async function handleApi(req, res, pathname) {
       if (!['bKash', 'Nagad'].includes(method) || !/^[A-Z0-9-]{6,30}$/.test(trxId) || !Number.isFinite(amount) || amount <= 0 || amount > 500000 || !Number.isFinite(timestamp) || timestamp < Date.now() - 90 * 86400000 || timestamp > Date.now() + 5 * 60000) {
         return sendJson(res, 400, { error: 'Invalid payment SMS metadata' });
       }
-      const duplicate = customerDB.smsEvents.some(x => x.method === method && x.trxId === trxId);
-      if (duplicate) return sendJson(res, 409, { duplicate: true, message: 'এই SMS Transaction ID আগে গ্রহণ করা হয়েছে' });
-      const event = { id: newId('sms'), method, trxId, amount: Math.round(amount * 100) / 100,
-        receivedAt: new Date(timestamp).toISOString(), receivedByServerAt: new Date().toISOString(), status: 'needs_manual_verification' };
+      const normalizedAmount = Math.round(amount * 100) / 100;
+      const existingEvent = customerDB.smsEvents.find(x => x.method === method && x.trxId === trxId);
+      // Match only against a single pending record with exact method, TrxID and amount.
+      // A match is a review suggestion, never proof of money received and never auto-approval.
+      const exactCandidates = [
+        ...customerDB.deposits.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId && Math.abs(Number(x.amount) - normalizedAmount) < 0.001).map(x => ({ type: 'deposit', id: x.id, userId: x.userId })),
+        ...customerDB.orderPayments.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId && Math.abs(Number(x.price) - normalizedAmount) < 0.001).map(x => ({ type: 'order_payment', id: x.id, userId: x.userId }))
+      ];
+      const trxCandidates = [
+        ...customerDB.deposits.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId).map(x => ({ type: 'deposit', id: x.id, userId: x.userId })),
+        ...customerDB.orderPayments.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId).map(x => ({ type: 'order_payment', id: x.id, userId: x.userId }))
+      ];
+      const match = exactCandidates.length === 1 ? exactCandidates[0] : null;
+      const matchStatus = exactCandidates.length > 1 ? 'ambiguous_match' : match ? 'matched_pending_admin_verification' : trxCandidates.length ? 'amount_mismatch' : 'unmatched';
+      if (existingEvent) {
+        // Repeated delivery must never create another event. Refresh a previously unmatched event
+        // if the customer submitted their pending payment after the original SMS arrived.
+        if (['unmatched','needs_manual_verification','amount_mismatch'].includes(existingEvent.status) && match) {
+          existingEvent.status = matchStatus;
+          existingEvent.matchedPaymentType = match.type;
+          existingEvent.matchedPaymentId = match.id;
+          existingEvent.matchedUserId = match.userId;
+          existingEvent.matchedAt = new Date().toISOString();
+          await saveCustomerDB();
+          return sendJson(res, 200, { success: true, duplicate: true, event: existingEvent, message: 'Existing SMS matched to a pending payment; admin verification is still required.' });
+        }
+        return sendJson(res, 200, { success: true, duplicate: true, event: existingEvent, message: 'এই TrxID আগে গ্রহণ করা হয়েছে; দ্বিতীয়বার প্রসেস হবে না।' });
+      }
+      const event = { id: newId('sms'), method, trxId, amount: normalizedAmount,
+        receivedAt: new Date(timestamp).toISOString(), receivedByServerAt: new Date().toISOString(), status: matchStatus };
+      if (match) {
+        event.matchedPaymentType = match.type;
+        event.matchedPaymentId = match.id;
+        event.matchedUserId = match.userId;
+        event.matchedAt = new Date().toISOString();
+      }
       customerDB.smsEvents.push(event);
       if (customerDB.smsEvents.length > 500) customerDB.smsEvents.splice(0, customerDB.smsEvents.length - 500);
       await saveCustomerDB();
-      return sendJson(res, 201, { success: true, event, message: 'SMS metadata received; payment is NOT verified.' });
+      return sendJson(res, 201, { success: true, event, message: match ? 'Pending payment matched. Admin must independently verify the actual payment before approval.' : 'SMS metadata received; no payment was approved.' });
     }
     if (pathname.startsWith('/api/customer/')) {
       const u = customerFromRequest(req);
@@ -1258,9 +1305,9 @@ async function handleApi(req, res, pathname) {
         if (!Number.isFinite(amount) || amount < 10 || amount > 50000) return sendJson(res, 400, { error:'১০ থেকে ৫০,০০০ টাকার মধ্যে পরিমাণ দিন' });
         if (!['bKash','Nagad'].includes(method)) return sendJson(res, 400, { error:'পেমেন্ট মাধ্যম নির্বাচন করুন' });
         if (!/^[A-Z0-9-]{6,30}$/.test(trx)) return sendJson(res, 400, { error:'সঠিক Transaction ID দিন' });
-        if (customerDB.deposits.some(d=>d.trxId===trx && d.method===method)) return sendJson(res, 409, { error:'এই Transaction ID আগে জমা হয়েছে' });
+        if (customerDB.deposits.some(d=>d.trxId===trx && d.method===method) || customerDB.orderPayments.some(d=>d.trxId===trx && d.method===method)) return sendJson(res, 409, { error:'এই Transaction ID আগে জমা হয়েছে' });
         const d = { id:newId('dep'), userId:u.id, email:u.email, amount:Math.round(amount*100)/100, method, trxId:trx, status:'pending', createdAt:new Date().toISOString() };
-        customerDB.deposits.push(d); await saveCustomerDB(); return sendJson(res, 201, { deposit:d, message:'পেমেন্ট যাচাইয়ের জন্য জমা হয়েছে' });
+        customerDB.deposits.push(d); refreshSmsMatchForPendingPayment(d, 'deposit'); await saveCustomerDB(); return sendJson(res, 201, { deposit:d, message:'পেমেন্ট যাচাইয়ের জন্য জমা হয়েছে' });
       }
       if (req.method === 'POST' && pathname === '/api/customer/order-payments') {
         const b=await readJson(req,8192), product=String(b.product||b.key||'').slice(0,20), packageName=String(b.packageName||'').slice(0,100), price=Number(b.price), playerId=String(b.playerId||'').trim().slice(0,40), server=String(b.server||'').slice(0,40), method=String(b.method||''), trx=String(b.trxId||'').trim().toUpperCase();
@@ -1271,7 +1318,7 @@ async function handleApi(req, res, pathname) {
         const used=customerDB.deposits.some(d=>d.trxId===trx&&d.method===method)||customerDB.orderPayments.some(d=>d.trxId===trx&&d.method===method);
         if(used) return sendJson(res,409,{error:'এই Transaction ID আগে জমা হয়েছে'});
         const reqPay={id:newId('opay'),userId:u.id,email:u.email,product,productName:productDef.name||product,packageName,price:Math.round(price*100)/100,playerId,server,method,trxId:trx,status:'pending',createdAt:new Date().toISOString()};
-        customerDB.orderPayments.push(reqPay); await saveCustomerDB(); return sendJson(res,201,{payment:reqPay,message:'অর্ডারের পেমেন্ট যাচাইয়ের জন্য জমা হয়েছে। Admin অনুমোদন করলে অর্ডার তৈরি হবে।'});
+        customerDB.orderPayments.push(reqPay); refreshSmsMatchForPendingPayment(reqPay, 'order_payment'); await saveCustomerDB(); return sendJson(res,201,{payment:reqPay,message:'অর্ডারের পেমেন্ট যাচাইয়ের জন্য জমা হয়েছে। Admin অনুমোদন করলে অর্ডার তৈরি হবে।'});
       }
       if (req.method === 'POST' && pathname === '/api/customer/orders') {
         const b = await readJson(req, 8192), product = String(b.product||b.key||'').slice(0,20), packageName = String(b.packageName||'').slice(0,100), price = Number(b.price), playerId = String(b.playerId||'').trim().slice(0,40), server = String(b.server||'').slice(0,40);
