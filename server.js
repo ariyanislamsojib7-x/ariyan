@@ -14,7 +14,7 @@ const USE_GH = !!GH_TOKEN;
 
 const PORT = process.env.PORT || 3000;
 const ROOT_DIR = __dirname;
-
+const unmatchedSmsQueue =[]
 const ADMIN_PASSWORD = process.env['FFX-PASS'] || process.env.FFX_PASS || '';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT_DIR, 'data'));
 // One-time safe migration: preserve existing local Site Editor config/uploads
