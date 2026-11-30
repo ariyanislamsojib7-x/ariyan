@@ -14,7 +14,7 @@ const USE_GH = !!GH_TOKEN;
 
 const PORT = process.env.PORT || 3000;
 const ROOT_DIR = __dirname;
-const unmatchedSmsQueue =[]
+
 const ADMIN_PASSWORD = process.env['FFX-PASS'] || process.env.FFX_PASS || '';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT_DIR, 'data'));
 // One-time safe migration: preserve existing local Site Editor config/uploads
@@ -1780,27 +1780,7 @@ function handle(req, res) {
     }
     return serveFile(path.join(UPLOAD_DIR, name), res, 'public, max-age=31536000, immutable');
   }
-  else if (pathname === '/api/sms') {
-    if (req.method !== 'POST') {
-      res.writeHead(405, {'Content-Type': 'text/plain; charset=utf-8'});
-      return res.end('Method Not Allowed');
-    }
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', () => {
-      try {
-        const data = JSON.parse(body);
-        unmatchedSmsQueue.push(data);
-        res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8'});
-        res.end(JSON.stringify({ success: true, message: 'SMS queued' }));
-      } catch (e) {
-        res.writeHead(400, {'Content-Type': 'text/plain; charset=utf-8'});
-        res.end('Bad Request');
-      }
-    });
-    return;
-   
-}
+
   if (pathname === '/' || pathname === '' || pathname === '/index.html' || pathname === '/FFX.html') {
     return sendHome(req, res);
   }
