@@ -1779,7 +1779,6 @@ function handle(req, res) {
       return res.end('404 Not Found');
     }
     return serveFile(path.join(UPLOAD_DIR, name), res, 'public, max-age=31536000, immutable');
-  }
   } else if (pathname === '/api/sms') {
     if (req.method !== 'POST') {
       res.writeHead(405, {'Content-Type': 'text/plain; charset=utf-8'});
