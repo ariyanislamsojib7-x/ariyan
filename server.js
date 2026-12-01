@@ -875,7 +875,7 @@ function autoApproveSmsMatchedPayment(match, event) {
     if (!op || op.status !== 'pending') return false;
     const order = { id: nextOrderId(), userId: op.userId, email: op.email, product: op.product,
       productName: op.productName || op.product, packageName: op.packageName, price: op.price,
-      playerId: op.playerId, server: op.server, status: 'pending', paymentStatus: 'approved',
+      playerId: op.playerId, server: op.server, status: 'completed', paymentStatus: 'approved',
       paymentMethod: op.method, paymentTrxId: op.trxId, deliveryMethod: 'unassigned', supplierId: '',
       supplierOrderId: '', deliveryNote: '', createdAt: now };
     customerDB.orders.push(order);
@@ -887,10 +887,18 @@ function autoApproveSmsMatchedPayment(match, event) {
   event.autoApprovedPaymentType = match.type; event.autoApprovedPaymentId = match.id;
   return true;
 }
+function smsPaymentTimeMatches(payment, event) {
+  // Match by the original SMS receipt time, not by delayed server upload time.
+  // This allows offline-queued SMS to be processed after connectivity returns,
+  // while still requiring the SMS and pending payment to be within five minutes.
+  const paymentTime = Date.parse(payment && payment.createdAt || '');
+  const smsTime = Date.parse(event && event.receivedAt || '');
+  return Number.isFinite(paymentTime) && Number.isFinite(smsTime) && Math.abs(paymentTime - smsTime) <= 5 * 60 * 1000;
+}
 function refreshSmsMatchForPendingPayment(payment, type) {
   if (!payment || payment.status !== 'pending') return;
   const event = (customerDB.smsEvents || []).find(x => x.method === payment.method && x.trxId === payment.trxId && ['unmatched','amount_mismatch','needs_manual_verification'].includes(x.status));
-  if (!event || Math.abs(Number(event.amount) - Number(type === 'deposit' ? payment.amount : payment.price)) >= 0.001) return;
+  if (!event || Math.abs(Number(event.amount) - Number(type === 'deposit' ? payment.amount : payment.price)) >= 0.001 || !smsPaymentTimeMatches(payment, event)) return;
   const sameTrxCount = [
     ...customerDB.deposits.filter(x => x.status === 'pending' && x.method === event.method && x.trxId === event.trxId),
     ...customerDB.orderPayments.filter(x => x.status === 'pending' && x.method === event.method && x.trxId === event.trxId)
@@ -1304,15 +1312,20 @@ async function handleApi(req, res, pathname) {
       const existingEvent = customerDB.smsEvents.find(x => x.method === method && x.trxId === trxId);
       // Match only against one pending record with exact method, TrxID and amount.
       const exactCandidates = [
-        ...customerDB.deposits.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId && Math.abs(Number(x.amount) - normalizedAmount) < 0.001).map(x => ({ type: 'deposit', id: x.id, userId: x.userId })),
-        ...customerDB.orderPayments.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId && Math.abs(Number(x.price) - normalizedAmount) < 0.001).map(x => ({ type: 'order_payment', id: x.id, userId: x.userId }))
+        ...customerDB.deposits.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId && Math.abs(Number(x.amount) - normalizedAmount) < 0.001 && Math.abs(Date.parse(x.createdAt || '') - timestamp) <= 5 * 60 * 1000).map(x => ({ type: 'deposit', id: x.id, userId: x.userId })),
+        ...customerDB.orderPayments.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId && Math.abs(Number(x.price) - normalizedAmount) < 0.001 && Math.abs(Date.parse(x.createdAt || '') - timestamp) <= 5 * 60 * 1000).map(x => ({ type: 'order_payment', id: x.id, userId: x.userId }))
       ];
       const trxCandidates = [
         ...customerDB.deposits.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId).map(x => ({ type: 'deposit', id: x.id, userId: x.userId })),
         ...customerDB.orderPayments.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId).map(x => ({ type: 'order_payment', id: x.id, userId: x.userId }))
       ];
       const match = exactCandidates.length === 1 && trxCandidates.length === 1 ? exactCandidates[0] : null;
-      const matchStatus = exactCandidates.length > 1 || (exactCandidates.length === 1 && trxCandidates.length > 1) ? 'ambiguous_match' : match ? 'matched_pending_admin_verification' : trxCandidates.length ? 'amount_mismatch' : 'unmatched';
+      const timeCandidates = [
+        ...customerDB.deposits.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId),
+        ...customerDB.orderPayments.filter(x => x.status === 'pending' && x.method === method && x.trxId === trxId)
+      ];
+      const timeMatchedCandidates = timeCandidates.filter(x => Math.abs(Date.parse(x.createdAt || '') - timestamp) <= 5 * 60 * 1000);
+      const matchStatus = exactCandidates.length > 1 || (exactCandidates.length === 1 && trxCandidates.length > 1) ? 'ambiguous_match' : match ? 'matched_pending_admin_verification' : timeCandidates.length && !timeMatchedCandidates.length ? 'time_mismatch' : trxCandidates.length ? 'amount_mismatch' : 'unmatched';
       if (existingEvent) {
         // Repeated delivery must never create another event. Refresh a previously unmatched event
         // if the customer submitted their pending payment after the original SMS arrived.
