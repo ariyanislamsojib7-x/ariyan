@@ -857,6 +857,8 @@ async function initCustomerDB() {
   console.log('Customer accounts storage: Supabase connected');
 }
 function autoApproveSmsMatchedPayment(match, event) {
+  // Test-only demo SMS must always wait for a human Admin approval.
+  if (event && event.testOnly) return false;
   // Automatic approval based on SMS metadata and one exact pending website match.
   // This is not provider-side settlement verification.
   if (!match || !event || event.autoApprovedAt) return false;
@@ -913,6 +915,7 @@ function refreshSmsMatchForPendingPayment(payment, type) {
   event.matchedPaymentId = payment.id;
   event.matchedUserId = payment.userId;
   event.matchedAt = new Date().toISOString();
+  if (event.testOnly) payment.testOnly = true;
   autoApproveSmsMatchedPayment({ type: type === 'deposit' ? 'deposit' : 'order_payment', id: payment.id, userId: payment.userId }, event);
 }
 function saveCustomerDB() {
@@ -1280,6 +1283,76 @@ async function handleApi(req, res, pathname) {
       u.lastDevice=cleanDeviceInfo(b.device); u.lastLoginAt=new Date().toISOString(); await saveCustomerDB();
       return sendJson(res, 200, { token:customerToken(u.id), user:publicUser(u) });
     }
+    // Authenticated SMS Reader diagnostics. These routes never create payment records,
+    // wallet credits, deposits, orders, or SMS events.
+    if (req.method === 'GET' && pathname === '/api/device/health') {
+      const configured = String(process.env.SMS_READER_DEVICE_TOKEN || '');
+      const auth = String(req.headers.authorization || '');
+      const supplied = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      if (!configured || !supplied || !safeEq(supplied, configured)) {
+        return sendJson(res, 401, { success: false, error: 'SMS Reader device not authorized' });
+      }
+      return sendJson(res, 200, {
+        success: true,
+        service: 'ARIYANTOPUP SMS Reader API',
+        authenticated: true,
+        paymentIngestionEnabled: true,
+        serverTime: new Date().toISOString(),
+        testOnly: true
+      });
+    }
+    if (req.method === 'POST' && pathname === '/api/device/test') {
+      const configured = String(process.env.SMS_READER_DEVICE_TOKEN || '');
+      const auth = String(req.headers.authorization || '');
+      const supplied = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      if (!configured || !supplied || !safeEq(supplied, configured)) {
+        return sendJson(res, 401, { success: false, error: 'SMS Reader device not authorized' });
+      }
+      const b = await readJson(req, 2048);
+      const testId = String(b.testId || '').trim();
+      if (!/^TEST-[A-Za-z0-9-]{6,64}$/.test(testId)) {
+        return sendJson(res, 400, { success: false, error: 'Invalid test identifier' });
+      }
+      return sendJson(res, 200, {
+        success: true,
+        testReceived: true,
+        testId,
+        message: 'Test request received. No payment, wallet, order, or SMS event was created.',
+        serverTime: new Date().toISOString(),
+        testOnly: true
+      });
+    }
+    // Fixed demo SMS fixtures for owner testing only. Arbitrary IDs/amounts are rejected.
+    // Demo events can match only a pending package order and can never auto-approve.
+    if (req.method === 'POST' && pathname === '/api/device/demo-payment-sms') {
+      const configured = String(process.env.SMS_READER_DEVICE_TOKEN || '');
+      const auth = String(req.headers.authorization || '');
+      const supplied = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      if (!configured || !supplied || !safeEq(supplied, configured)) return sendJson(res, 401, { error: 'SMS Reader device not authorized' });
+      const b = await readJson(req, 2048);
+      const fixtures = {
+        'TEST-BKASH-01': { method: 'bKash', amount: 50 },
+        'TEST-BKASH-02': { method: 'bKash', amount: 100 },
+        'TEST-BKASH-03': { method: 'bKash', amount: 200 },
+        'TEST-NAGAD-01': { method: 'Nagad', amount: 300 },
+        'TEST-NAGAD-02': { method: 'Nagad', amount: 500 },
+        'TEST-NAGAD-03': { method: 'Nagad', amount: 1000 }
+      };
+      const trxId = String(b.trxId || '').trim().toUpperCase();
+      const fixture = fixtures[trxId];
+      if (!fixture || String(b.method || '') !== fixture.method || Number(b.amount) !== fixture.amount) {
+        return sendJson(res, 400, { success: false, error: 'এই ডেমো Transaction ID, মাধ্যম বা Amount তালিকার সঙ্গে মেলেনি।' });
+      }
+      const prior = (customerDB.smsEvents || []).find(x => x.trxId === trxId && x.testOnly);
+      if (prior) return sendJson(res, 200, { success: true, duplicate: true, testOnly: true, event: prior, message: 'এই Demo TrxID আগে পাঠানো হয়েছে।' });
+      const now = new Date().toISOString();
+      const event = { id: newId('smsdemo'), method: fixture.method, trxId, amount: fixture.amount,
+        sender: 'DEMO-SMS', receivedAt: now, receivedByServerAt: now, status: 'unmatched', testOnly: true };
+      customerDB.smsEvents.push(event);
+      if (customerDB.smsEvents.length > 500) customerDB.smsEvents.splice(0, customerDB.smsEvents.length - 500);
+      await saveCustomerDB();
+      return sendJson(res, 201, { success: true, testOnly: true, event, message: 'Demo SMS সার্ভারে এসেছে। Website checkout-এ Demo Test Mode চালু করে এই TrxID দিয়ে Test Order সম্পন্ন করুন।'  });
+    }
     // Merchant-side SMS Reader ingestion. This endpoint stores only parsed payment metadata,
     // never the SMS body, OTPs, PINs, or unrelated message content.
     if (req.method === 'POST' && pathname === '/api/device/payment-sms') {
@@ -1368,9 +1441,51 @@ async function handleApi(req, res, pathname) {
         if (!Number.isFinite(amount) || amount < 10 || amount > 50000) return sendJson(res, 400, { error:'১০ থেকে ৫০,০০০ টাকার মধ্যে পরিমাণ দিন' });
         if (!['bKash','Nagad'].includes(method)) return sendJson(res, 400, { error:'পেমেন্ট মাধ্যম নির্বাচন করুন' });
         if (!/^[A-Z0-9-]{6,30}$/.test(trx)) return sendJson(res, 400, { error:'সঠিক Transaction ID দিন' });
-        if (customerDB.deposits.some(d=>d.trxId===trx && d.method===method) || customerDB.orderPayments.some(d=>d.trxId===trx && d.method===method)) return sendJson(res, 409, { error:'এই Transaction ID আগে জমা হয়েছে' });
+        if (customerDB.deposits.some(d=>d.trxId===trx && d.method===method) || customerDB.orderPayments.some(d=>d.trxId===trx && d.method===method) || (customerDB.transactions||[]).some(t=>String(t.testTrxId||'')===trx)) return sendJson(res, 409, { error:'এই Transaction ID আগে জমা হয়েছে' });
         const d = { id:newId('dep'), userId:u.id, email:u.email, amount:Math.round(amount*100)/100, method, trxId:trx, status:'pending', createdAt:new Date().toISOString() };
         customerDB.deposits.push(d); refreshSmsMatchForPendingPayment(d, 'deposit'); await saveCustomerDB(); return sendJson(res, 201, { deposit:d, message:d.status==='approved'?'SMS মিলে যাওয়ায় Add Money স্বয়ংক্রিয়ভাবে Approved হয়েছে':'পেমেন্ট SMS-এর অপেক্ষায় Pending আছে' });
+      }
+      // Customer-triggered demo checkout. Only the six fixed demo TrxIDs can use this route.
+      // It creates a visibly TEST-ONLY completed order and never contacts suppliers or credits a wallet.
+      if (req.method === 'POST' && pathname === '/api/customer/test-order-payments') {
+        const b = await readJson(req, 8192);
+        const product = String(b.product || b.key || '').slice(0, 40);
+        const packageName = String(b.packageName || '').slice(0, 100);
+        const price = Number(b.price);
+        const playerId = String(b.playerId || '').trim().slice(0, 40);
+        const serverName = String(b.server || '').trim().slice(0, 40);
+        const method = String(b.method || '');
+        const trxId = String(b.trxId || '').trim().toUpperCase();
+        const demoFixtures = {
+          'TEST-BKASH-01': 'bKash', 'TEST-BKASH-02': 'bKash', 'TEST-BKASH-03': 'bKash',
+          'TEST-NAGAD-01': 'Nagad', 'TEST-NAGAD-02': 'Nagad', 'TEST-NAGAD-03': 'Nagad'
+        };
+        if (demoFixtures[trxId] !== method) return sendJson(res, 400, { error: 'এই Test Transaction ID ও Payment Method মেলেনি। SMS Reader থেকে Demo SMS আগে সার্ভারে পাঠান।' });
+        const demoEvent = (customerDB.smsEvents || []).find(x => x.trxId === trxId && x.method === method && x.testOnly === true);
+        if (!demoEvent) return sendJson(res, 409, { error: 'এই Demo SMS সার্ভারে পাওয়া যায়নি। SMS Reader থেকে Demo SMS Sync করুন।' });
+        const customDef = (config.customProducts || []).find(x => x.key === product && x.enabled !== false && (config.categories || []).some(c => c.id === x.categoryId && c.enabled !== false));
+        const productDef = PRODUCTS.find(x => x.key === product) || customDef;
+        const productCfg = (config.prod || {})[product] || {};
+        const validPackages = customDef ? customDef.packages : (productCfg.packages || (getDefaults()[product] || {}).packages || []);
+        const validPackage = validPackages.find(x => x.name === packageName && Math.abs(Number(x.price) - price) < 0.001);
+        if (!productDef || !validPackage || !Number.isFinite(price) || price <= 0 || !playerId) return sendJson(res, 400, { error: 'সক্রিয় Product, Package, Price বা Player UID সঠিক নয়।' });
+        const prior = (customerDB.orders || []).find(x => x.testOnly && x.paymentTrxId === trxId && x.userId === u.id && x.product === product && x.packageName === packageName && x.playerId === playerId);
+        if (prior) return sendJson(res, 200, { success: true, duplicate: true, testOnly: true, order: prior, message: 'এই একই Demo Order আগে তৈরি হয়েছে।' });
+        const now = new Date().toISOString();
+        const order = { id: nextOrderId(), userId: u.id, email: u.email, product, productName: productDef.name || product,
+          packageName, price: Math.round(price * 100) / 100, playerId, server: serverName, status: 'completed',
+          paymentStatus: 'test_approved', paymentMethod: method, paymentTrxId: trxId, deliveryMethod: 'test',
+          supplierId: '', supplierOrderId: '', deliveryNote: 'DEMO TEST ONLY — Order completed in test mode. No real payment was verified and no supplier/game top-up was sent.',
+          testOnly: true, createdAt: now, updatedAt: now, completedAt: now };
+        customerDB.orders.push(order);
+        customerDB.transactions.push({ id: newId('txn'), userId: u.id, type: 'purchase', amount: 0,
+          description: 'DEMO TEST ORDER ONLY — ' + product + ' / ' + packageName + ' — ' + trxId,
+          orderId: order.id, testTrxId: trxId, testOnly: true, createdAt: now });
+        demoEvent.lastTestOrderAt = now;
+        demoEvent.testOrderCount = Number(demoEvent.testOrderCount || 0) + 1;
+        demoEvent.status = 'test_order_completed';
+        await saveCustomerDB();
+        return sendJson(res, 201, { success: true, testOnly: true, order, message: 'Test Order Completed হয়েছে। কোনো আসল টাকা কাটা বা Game Top-up পাঠানো হয়নি।' });
       }
       if (req.method === 'POST' && pathname === '/api/customer/order-payments') {
         const b=await readJson(req,8192), product=String(b.product||b.key||'').slice(0,20), packageName=String(b.packageName||'').slice(0,100), price=Number(b.price), playerId=String(b.playerId||'').trim().slice(0,40), server=String(b.server||'').slice(0,40), method=String(b.method||''), trx=String(b.trxId||'').trim().toUpperCase();
@@ -1378,7 +1493,7 @@ async function handleApi(req, res, pathname) {
         if(!productDef||!validPackage||!Number.isFinite(price)||price<=0||!playerId) return sendJson(res,400,{error:'প্যাকেজ, দাম বা Player UID সঠিক নয়'});
         if(!['bKash','Nagad'].includes(method)) return sendJson(res,400,{error:'শুধু bKash অথবা Nagad নির্বাচন করুন'});
         if(!/^[A-Z0-9-]{6,30}$/.test(trx)) return sendJson(res,400,{error:'সঠিক Transaction ID দিন'});
-        const used=customerDB.deposits.some(d=>d.trxId===trx&&d.method===method)||customerDB.orderPayments.some(d=>d.trxId===trx&&d.method===method);
+        const used=customerDB.deposits.some(d=>d.trxId===trx&&d.method===method)||customerDB.orderPayments.some(d=>d.trxId===trx&&d.method===method)||(customerDB.transactions||[]).some(t=>String(t.testTrxId||'')===trx);
         if(used) return sendJson(res,409,{error:'এই Transaction ID আগে জমা হয়েছে'});
         const reqPay={id:newId('opay'),userId:u.id,email:u.email,product,productName:productDef.name||product,packageName,price:Math.round(price*100)/100,playerId,server,method,trxId:trx,status:'pending',createdAt:new Date().toISOString()};
         customerDB.orderPayments.push(reqPay); refreshSmsMatchForPendingPayment(reqPay, 'order_payment'); await saveCustomerDB(); return sendJson(res,201,{payment:reqPay,message:reqPay.status==='approved'?'SMS মিলে যাওয়ায় অর্ডার স্বয়ংক্রিয়ভাবে Approved হয়েছে':'পেমেন্ট SMS-এর অপেক্ষায় Pending আছে'});
@@ -1470,7 +1585,13 @@ async function handleApi(req, res, pathname) {
         if (pathname.endsWith('order-action') && String(b.id||'').startsWith('opay_')) {
           const op=customerDB.orderPayments.find(x=>x.id===b.id); if(!op) return sendJson(res,404,{error:'Order payment পাওয়া যায়নি'});
           if(op.status!=='pending') return sendJson(res,409,{error:'এই পেমেন্ট আগে প্রসেস করা হয়েছে'});
-          if(action==='approve') { const o={id:nextOrderId(),userId:op.userId,email:op.email,product:op.product,productName:op.productName||op.product,packageName:op.packageName,price:op.price,playerId:op.playerId,server:op.server,status:'pending',paymentStatus:'approved',paymentMethod:op.method,paymentTrxId:op.trxId,deliveryMethod:'unassigned',supplierId:'',supplierOrderId:'',deliveryNote:'',createdAt:new Date().toISOString()}; customerDB.orders.push(o); customerDB.transactions.push({id:newId('txn'),userId:op.userId,type:'purchase',amount:-op.price,description:op.product+' - '+op.packageName+' (Instant Pay)',orderId:o.id,createdAt:new Date().toISOString()}); op.status='approved'; op.orderId=o.id; }
+          if(action==='approve') {
+            const now=new Date().toISOString(), isTest=!!op.testOnly;
+            const o={id:nextOrderId(),userId:op.userId,email:op.email,product:op.product,productName:op.productName||op.product,packageName:op.packageName,price:op.price,playerId:op.playerId,server:op.server,status:isTest?'completed':'pending',paymentStatus:'approved',paymentMethod:op.method,paymentTrxId:op.trxId,deliveryMethod:isTest?'test':'unassigned',supplierId:'',supplierOrderId:'',deliveryNote:isTest?'DEMO TEST ONLY — Admin approved the demo payment. No supplier request or real game top-up was sent.':'',testOnly:isTest,createdAt:now,updatedAt:now,completedAt:isTest?now:undefined};
+            customerDB.orders.push(o);
+            customerDB.transactions.push({id:newId('txn'),userId:op.userId,type:'purchase',amount:-op.price,description:op.product+' - '+op.packageName+(isTest?' (DEMO TEST ONLY)':' (Instant Pay)'),orderId:o.id,testOnly:isTest,createdAt:now});
+            op.status='approved'; op.orderId=o.id; op.reviewedAt=now; op.approvedBy=isTest?'admin_demo_test':'admin';
+          }
           else if(action==='reject') op.status='rejected'; else return sendJson(res,400,{error:'ভুল action'});
           op.reviewedAt=new Date().toISOString(); await saveCustomerDB(); return sendJson(res,200,{success:true,orderPayment:op});
         }

@@ -132,3 +132,21 @@ ARIYANTOPUP SMS Reader Integration (added)
 - Admin Panel → Orders & Payments → SMS Reader shows detected metadata. It is NOT proof of payment and does not approve deposits or orders. Admin must check the actual bKash/Nagad account and match the correct pending customer request before approval.
 - Duplicate SMS TrxIDs are rejected. Events are limited to the latest 500.
 - Only install the app on a phone/account you own or are authorized to manage. SMS permission is sensitive; app transmits only parsed payment metadata when sync is enabled, never OTP/PIN or message body.
+
+SMS Reader Diagnostic API (নতুন)
+---------------------------------
+- GET /api/device/health : Bearer SMS_READER_DEVICE_TOKEN যাচাই করে সার্ভিসের অবস্থা জানায়।
+- POST /api/device/test {testId:"TEST-..."} : ডেমো টেস্ট রিকোয়েস্ট গ্রহণ করে।
+- এই দুইটি API কোনো SMS event, deposit, order বা wallet balance পরিবর্তন করে না।
+- Render-এ SMS_READER_DEVICE_TOKEN অবশ্যই সেট থাকতে হবে। Android অ্যাপের Device Token-এর সঙ্গে হুবহু মিলতে হবে।
+- Deploy করার আগে বর্তমান Environment Variables ও Persistent Disk-এর backup রাখুন।
+
+SMS Reader Demo Test Mode (নতুন)
+--------------------------------
+- Android SMS Reader প্রথমবার চালু হলে History-তে ৬টি স্থির Demo SMS দেখা যাবে: ৩টি bKash এবং ৩টি Nagad নমুনা TrxID। এগুলো বাস্তব লেনদেন নয়।
+- Website HTTPS URL ও SMS_READER_DEVICE_TOKEN সেভ করার পর Android অ্যাপে “৬টি Demo SMS সার্ভারে Sync করুন” চাপুন। সার্ভার fixed TEST-BKASH-01..03 এবং TEST-NAGAD-01..03 ID ছাড়া অন্য Demo ID গ্রহণ করবে না।
+- Website customer checkout-এ প্যাকেজ অর্ডারের পেমেন্ট পাতায় “Demo Test Mode” চালু করে SMS Reader History থেকে একটি নমুনা TrxID দিন। Customer login বাধ্যতামূলক।
+- সঠিক Demo ID ও Method হলে নির্বাচিত সক্রিয় Product/Package যাচাই করে Order স্বয়ংক্রিয়ভাবে Completed হবে। যেকোনো সক্রিয় Package পরীক্ষা করা যাবে।
+- এই Order-এ testOnly=true, paymentStatus=test_approved ও deliveryMethod=test থাকবে। কোনো বাস্তব Wallet credit/debit হবে না, কোনো bKash/Nagad পেমেন্ট যাচাই হবে না এবং কোনো Supplier/Game Top-up পাঠানো হবে না।
+- Demo Test Mode বন্ধ থাকলে আগের Live payment flow অপরিবর্তিত থাকবে। Live payment approval-এর নিয়মে কোনো পরিবর্তন করা হয়নি।
+- Demo SMS-গুলো কেবল Test Mode-এর জন্য; এগুলো কখনো আসল Deposit বা Live Order approve করতে পারবে না।
