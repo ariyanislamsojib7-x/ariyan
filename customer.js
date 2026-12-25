@@ -465,6 +465,22 @@ function ensurePaymentStyles(){
 .ariyan-add-social{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
 .ariyan-add-social a{display:flex;align-items:center;justify-content:center;gap:8px;padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;color:#0f172a;text-decoration:none;font-weight:700;font-size:13px}
 .ariyan-add-footer{text-align:center;font-size:11px;color:#94a3b8;margin-top:16px;padding-top:12px}
+
+.ariyan-add-hero{isolation:isolate;box-shadow:0 14px 30px rgba(23,37,84,.22),0 0 0 1px rgba(191,219,254,.18) inset;animation:ariyanBlueCardBreath 8s ease-in-out infinite}
+.ariyan-add-hero:before{content:"";position:absolute;inset:-35% -55%;z-index:0;pointer-events:none;background:linear-gradient(112deg,transparent 38%,rgba(255,255,255,.025) 44%,rgba(191,219,254,.20) 49%,rgba(255,255,255,.08) 53%,transparent 60%);transform:translate3d(-62%,0,0) rotate(-8deg);animation:ariyanBlueLightSweep 8.5s cubic-bezier(.42,0,.24,1) infinite}
+.ariyan-add-hero:after{animation:ariyanBlueHalo 11s ease-in-out infinite;transform-origin:center}
+.ariyan-add-kicker{box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 4px 14px rgba(8,30,95,.12);animation:ariyanKickerGlow 5s ease-in-out infinite}
+.ariyan-add-symbol{box-shadow:0 0 0 5px rgba(255,255,255,.045),0 0 22px rgba(191,219,254,.16),inset 0 1px 0 rgba(255,255,255,.18);animation:ariyanBlueSymbolPulse 5.5s ease-in-out infinite}
+.ariyan-add-secure{position:relative;overflow:hidden;background-image:linear-gradient(110deg,#1d4ed8 0%,#2563eb 42%,#3b82f6 50%,#2563eb 58%,#1d4ed8 100%);background-size:220% 100%;animation:ariyanSecureButtonShine 7s ease-in-out infinite;box-shadow:0 8px 18px rgba(37,99,235,.18)}
+@keyframes ariyanBlueLightSweep{0%,18%{transform:translate3d(-62%,0,0) rotate(-8deg);opacity:0}32%{opacity:.9}66%,100%{transform:translate3d(62%,0,0) rotate(-8deg);opacity:0}}
+@keyframes ariyanBlueHalo{0%,100%{box-shadow:0 0 0 22px rgba(255,255,255,.035),0 0 0 45px rgba(255,255,255,.025);opacity:.7}50%{box-shadow:0 0 0 27px rgba(255,255,255,.07),0 0 0 54px rgba(255,255,255,.035);opacity:1}}
+@keyframes ariyanBlueCardBreath{0%,100%{box-shadow:0 14px 30px rgba(23,37,84,.20),0 0 0 1px rgba(191,219,254,.16) inset}50%{box-shadow:0 17px 34px rgba(23,37,84,.27),0 0 0 1px rgba(219,234,254,.30) inset}}
+@keyframes ariyanKickerGlow{0%,100%{box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 4px 14px rgba(8,30,95,.10)}50%{box-shadow:0 0 0 1px rgba(255,255,255,.18) inset,0 4px 18px rgba(147,197,253,.22)}}
+@keyframes ariyanBlueSymbolPulse{0%,100%{box-shadow:0 0 0 5px rgba(255,255,255,.04),0 0 18px rgba(191,219,254,.12),inset 0 1px 0 rgba(255,255,255,.18)}50%{box-shadow:0 0 0 7px rgba(255,255,255,.07),0 0 27px rgba(191,219,254,.25),inset 0 1px 0 rgba(255,255,255,.25)}}
+@keyframes ariyanSecureButtonShine{0%,22%{background-position:100% 50%}62%,100%{background-position:0% 50%}}
+@media(prefers-reduced-motion:reduce){
+ .ariyan-add-hero,.ariyan-add-hero:before,.ariyan-add-hero:after,.ariyan-add-kicker,.ariyan-add-symbol,.ariyan-add-secure{animation:none!important}
+}
 `;
   document.head.appendChild(st);
 }
@@ -472,6 +488,7 @@ function ensurePaymentStyles(){
 function esc(s){return String(s==null?'' :s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 
 function amountPage(){
+  ensurePaymentStyles();
   var cfg=(paymentInfo&&paymentInfo.settings)||{};
   var val=activePaymentAmount>0?String(activePaymentAmount):'';
   var html=

@@ -4411,105 +4411,91 @@ a.how:focus-visible{outline:2px solid #8b5cf6;outline-offset:4px;border-radius:4
 }
 
 
-/* ARiYAN premium rank-card motion refinement */
+/* ARiYAN selected Gold Rank animation — visual-only; dynamic values remain untouched */
 #acRankCard{
   isolation:isolate;
   transform:translateZ(0);
-  box-shadow:0 18px 38px -18px rgba(91,43,10,.62),0 0 0 1px rgba(255,226,177,.16) inset;
-  animation:ariyanRankCardBreathe 6.5s ease-in-out infinite;
+  box-shadow:0 16px 34px -18px rgba(91,43,10,.60),0 0 0 1px rgba(255,218,139,.18) inset;
+  animation:ariyanGoldCardGlow 7s ease-in-out infinite;
 }
 #acRankCard::before{
+  content:"";
+  position:absolute;
+  inset:-2px;
   z-index:1;
-  opacity:.72;
-  background:linear-gradient(112deg,
-    transparent 0%,
-    transparent 34%,
-    rgba(255,230,183,.05) 43%,
-    rgba(255,247,222,.30) 49%,
-    rgba(255,211,139,.13) 53%,
-    transparent 63%,
-    transparent 100%);
-  background-size:220% 100%;
-  transform:translateX(-120%);
-  animation:ariyanRankLightSweep 5.8s cubic-bezier(.4,0,.2,1) infinite;
+  pointer-events:none;
+  opacity:.78;
+  background:linear-gradient(132deg,
+    transparent 0%, transparent 26%,
+    rgba(255,190,72,.035) 34%,
+    rgba(255,221,137,.22) 42%,
+    rgba(255,248,211,.38) 46%,
+    rgba(255,185,58,.16) 50%,
+    transparent 59%, transparent 100%);
+  background-size:240% 240%;
+  transform:translate3d(-115%,0,0);
+  animation:ariyanGoldCardSweep 7.5s cubic-bezier(.42,0,.24,1) infinite;
 }
 #acRankCard::after{
   content:"";
   position:absolute;
   inset:1px;
-  border:1px solid rgba(255,226,184,.18);
+  z-index:1;
+  border:1px solid rgba(255,207,105,.28);
   border-radius:25px;
   pointer-events:none;
-  z-index:1;
-  opacity:.7;
-  animation:ariyanRankEdgeGlow 4.2s ease-in-out infinite;
+  opacity:.65;
+  animation:ariyanGoldBorder 5.5s ease-in-out infinite;
 }
+/* Keep the emblem fixed in place: only its natural metallic highlight breathes. */
 #acRankCard .ac-rank-emblem{
-  border-color:rgba(255,226,184,.62);
-  background:radial-gradient(circle,rgba(255,226,184,.13),rgba(255,255,255,.025) 68%,transparent 70%);
-  box-shadow:0 0 0 5px rgba(255,226,184,.035),0 0 22px rgba(255,204,117,.13),inset 0 0 18px rgba(255,231,184,.08);
-  animation:ariyanRankBadgeFloat 3.8s ease-in-out infinite,ariyanRankBadgeGlow 3.8s ease-in-out infinite;
-  transform-origin:50% 55%;
+  animation:none!important;
+  border-color:rgba(255,226,184,.42);
+  box-shadow:0 0 0 4px rgba(255,226,184,.025),0 0 16px rgba(255,204,117,.10);
 }
 #acRankCard .ac-rank-emblem img{
-  filter:drop-shadow(0 5px 7px rgba(35,16,4,.48)) drop-shadow(0 0 7px rgba(255,211,112,.20));
-  animation:ariyanRankLogoShimmer 4.8s ease-in-out infinite;
+  animation:ariyanGoldEmblemShine 5.8s ease-in-out infinite;
   will-change:filter;
+  filter:drop-shadow(0 5px 7px rgba(35,16,4,.48)) drop-shadow(0 0 5px rgba(255,211,112,.14));
 }
-#acRankCard .ac-premium-icon{
-  animation:ariyanRankSparkle 3.2s ease-in-out infinite;
-  box-shadow:0 0 0 0 rgba(255,222,153,0);
-}
+#acRankCard .ac-premium-icon{animation:none!important;}
 #acRankCard .ac-progress span{
   position:relative;
   overflow:hidden;
   background:linear-gradient(90deg,#ffe36b,#fff0a6 48%,#ffd45a);
-  box-shadow:0 0 12px rgba(255,224,105,.24);
+  box-shadow:0 0 10px rgba(255,224,105,.20);
 }
 #acRankCard .ac-progress span::after{
   content:"";
   position:absolute;
   inset:0;
-  background:linear-gradient(100deg,transparent 25%,rgba(255,255,255,.72) 50%,transparent 75%);
+  background:linear-gradient(100deg,transparent 25%,rgba(255,255,255,.68) 50%,transparent 75%);
   transform:translateX(-110%);
-  animation:ariyanRankProgressShine 3.4s ease-in-out infinite;
+  animation:ariyanGoldProgressShine 4.8s ease-in-out infinite;
 }
-@keyframes ariyanRankLightSweep{
-  0%,12%{transform:translateX(-120%)}
-  58%,100%{transform:translateX(120%)}
+@keyframes ariyanGoldCardSweep{
+  0%,16%{transform:translate3d(-115%,0,0)}
+  58%,100%{transform:translate3d(115%,0,0)}
 }
-@keyframes ariyanRankCardBreathe{
-  0%,100%{box-shadow:0 18px 38px -18px rgba(91,43,10,.58),0 0 0 1px rgba(255,226,177,.14) inset}
-  50%{box-shadow:0 21px 43px -17px rgba(91,43,10,.68),0 0 0 1px rgba(255,226,177,.24) inset}
+@keyframes ariyanGoldCardGlow{
+  0%,100%{box-shadow:0 16px 34px -18px rgba(91,43,10,.58),0 0 0 1px rgba(255,218,139,.15) inset}
+  50%{box-shadow:0 18px 38px -17px rgba(91,43,10,.66),0 0 0 1px rgba(255,218,139,.25) inset}
 }
-@keyframes ariyanRankEdgeGlow{
-  0%,100%{opacity:.42}
-  50%{opacity:.9}
+@keyframes ariyanGoldBorder{
+  0%,100%{opacity:.48;border-color:rgba(255,207,105,.20)}
+  50%{opacity:.88;border-color:rgba(255,224,151,.42)}
 }
-@keyframes ariyanRankBadgeFloat{
-  0%,100%{transform:translateY(0) scale(1)}
-  50%{transform:translateY(-4px) scale(1.025)}
+@keyframes ariyanGoldEmblemShine{
+  0%,100%{filter:drop-shadow(0 5px 7px rgba(35,16,4,.48)) drop-shadow(0 0 4px rgba(255,211,112,.12))}
+  50%{filter:drop-shadow(0 5px 8px rgba(35,16,4,.48)) drop-shadow(0 0 9px rgba(255,224,142,.30))}
 }
-@keyframes ariyanRankBadgeGlow{
-  0%,100%{box-shadow:0 0 0 5px rgba(255,226,184,.035),0 0 16px rgba(255,204,117,.10),inset 0 0 14px rgba(255,231,184,.06)}
-  50%{box-shadow:0 0 0 6px rgba(255,226,184,.065),0 0 27px rgba(255,204,117,.23),inset 0 0 20px rgba(255,231,184,.12)}
-}
-@keyframes ariyanRankLogoShimmer{
-  0%,100%{filter:drop-shadow(0 5px 7px rgba(35,16,4,.48)) drop-shadow(0 0 5px rgba(255,211,112,.13))}
-  50%{filter:drop-shadow(0 6px 9px rgba(35,16,4,.50)) drop-shadow(0 0 11px rgba(255,224,142,.38))}
-}
-@keyframes ariyanRankSparkle{
-  0%,100%{transform:translateY(0) rotate(0) scale(1);filter:drop-shadow(0 0 0 rgba(255,226,153,0))}
-  50%{transform:translateY(-2px) rotate(8deg) scale(1.06);filter:drop-shadow(0 0 8px rgba(255,226,153,.38))}
-}
-@keyframes ariyanRankProgressShine{
-  0%,35%{transform:translateX(-110%)}
-  75%,100%{transform:translateX(110%)}
+@keyframes ariyanGoldProgressShine{
+  0%,38%{transform:translateX(-110%)}
+  72%,100%{transform:translateX(110%)}
 }
 @media(prefers-reduced-motion:reduce){
   #acRankCard,#acRankCard::before,#acRankCard::after,
-  #acRankCard .ac-rank-emblem,#acRankCard .ac-rank-emblem img,
-  #acRankCard .ac-premium-icon,#acRankCard .ac-progress span::after{
+  #acRankCard .ac-rank-emblem img,#acRankCard .ac-progress span::after{
     animation:none!important;
   }
 }
