@@ -1,0 +1,123 @@
+ARiYAN — UNIVERSAL NODE.JS HOSTING GUIDE
+========================================
+
+এই প্রজেক্টটি একটি Node.js backend-সহ ওয়েব অ্যাপ। তাই শুধু static HTML hosting (যেমন GitHub Pages বা সাধারণ static-only hosting) দিয়ে সম্পূর্ণ সিস্টেম চালানো যাবে না। এমন hosting দরকার যেখানে Node.js server process চালানো যায় এবং Environment Variables সেট করা যায়।
+
+এই প্যাকেজে মূল অ্যাপের কোনো HTML/JS/backend feature পরিবর্তন করা হয়নি। শুধু deployment সহায়ক ফাইল ও এই নির্দেশিকা যোগ করা হয়েছে।
+
+১) কোন ধরনের hosting ব্যবহার করবেন
+----------------------------------
+এই প্রজেক্টের জন্য VPS / Cloud VM বেছে নিন, যেখানে Ubuntu/Linux, SSH root বা sudo access, Node.js চালানো, firewall এবং persistent disk ব্যবহার করা যায়।
+
+জনপ্রিয় ১০টি VPS / Cloud VM Provider:
+1. DigitalOcean Droplets — সহজ control panel ও developer documentation; https://www.digitalocean.com/products/droplets
+2. Hetzner Cloud — তুলনামূলক ভালো price-to-resource; https://www.hetzner.com/cloud
+3. Vultr Cloud Compute — অনেক region ও compute option; https://www.vultr.com/products/cloud-compute/
+4. Akamai Cloud (Linode) — developer-focused Linux cloud VM; https://www.linode.com/products/compute/
+5. Amazon Lightsail — AWS-এর সহজ VPS, Node.js app hosting-ও সমর্থন করে; https://aws.amazon.com/lightsail/
+6. OVHcloud VPS — root access-সহ VPS ও web application hosting; https://www.ovhcloud.com/en/vps/
+7. Contabo VPS — বেশি RAM/storage-ভিত্তিক VPS plan-এর জন্য পরিচিত; https://contabo.com/en/vps/
+8. Hostinger VPS — KVM VPS, একাধিক Linux distribution ও location; https://www.hostinger.com/vps-hosting
+9. Oracle Cloud Infrastructure Compute — configurable Linux/Windows virtual machines; https://www.oracle.com/cloud/compute/
+10. Google Cloud Compute Engine — self-managed Linux/Windows virtual machines; https://cloud.google.com/products/compute
+
+সব Provider-এর plan, region, দাম, verification requirement ও availability আলাদা এবং সময়ের সঙ্গে বদলাতে পারে। কেনার আগে বর্তমান মূল্য, bandwidth, IPv4, backup cost, payment method এবং Bangladesh থেকে account verification/payment support যাচাই করবেন। VPS নিলেই app স্বয়ংক্রিয়ভাবে deploy হয় না—server setup ও maintenance করতে হবে।
+
+এই ১০টির যেকোনো একটিতে Ubuntu 22.04/24.04 LTS VPS নিয়ে নিচের Node.js deployment steps অনুসরণ করতে পারবেন। এগুলো VPS/Cloud VM provider; শুধু static HTML hosting নয়।
+
+২) Build ও Start
+----------------
+Runtime: Node.js 20 LTS বা তার পরের LTS
+Install command: npm install
+Start command: npm start
+Entry file: server.js
+Port: hosting provider-এর দেওয়া PORT environment variable স্বয়ংক্রিয়ভাবে ব্যবহার হবে; PORT না দিলে 3000।
+
+Docker সমর্থিত হলে এই ফোল্ডারের Dockerfile ব্যবহার করুন। Container-এর বাইরে persistent volume mount করুন `/app/data`-এ এবং `DATA_DIR=/app/data` দিন।
+
+৩) আবশ্যক Environment Variables
+--------------------------------
+SUPABASE_URL
+  আপনার Supabase Project URL
+
+SUPABASE_SECRET_KEY
+  Supabase Secret Key (sb_secret_...)। এটি কখনো frontend, public repository বা client-side code-এ দেবেন না।
+  Supabase SQL setup-এর নির্দেশনা SUPABASE-SETUP-BN.txt-এ আছে।
+
+FFX-PASS
+  Admin Panel-এর বর্তমান Admin password। পুরোনো hosting থেকে নতুন hosting-এ গেলে একই value রাখুন, নইলে Admin login token/session invalid হতে পারে।
+
+DATA_DIR
+  Persistent volume-এর path, যেমন `/app/data`। এই ফোল্ডারে Site Editor config এবং uploaded images থাকে।
+  DATA_DIR না দিলে app-এর নিজস্ব `data` folder ব্যবহার করবে; ephemeral hosting-এ deploy/restart-এ data হারাতে পারে।
+
+৪) Site Editor-এর ডাটা স্থায়ী রাখার উপায় — একটি বেছে নিন
+-------------------------------------------------------
+Option A — Persistent Disk / Persistent Volume (সবচেয়ে সরল)
+- Hosting provider-এ persistent disk/volume তৈরি করুন।
+- Mount path `/app/data` দিন।
+- Environment Variable: DATA_DIR=/app/data
+- এক instance চালান, যদি না provider-এর shared storage ও app-এর multi-instance behavior নিশ্চিতভাবে সমর্থিত হয়।
+
+Option B — GitHub-backed Site Editor storage
+- Environment Variables:
+  FFX-G = GitHub Personal Access Token (private/secure secret)
+  FFX-REPO = আপনার repository, format: username/repository
+  FFX-BRANCH = ffx-data (ঐচ্ছিক; default ffx-data)
+- GitHub token-এ ওই repository-তে প্রয়োজনীয় Contents read/write permission দিন।
+- এই storage Site Editor-এর config এবং uploaded images sync করে। এটি customer account database-এর বিকল্প নয়।
+- GitHub token কখনো browser/frontend-এ প্রকাশ করবেন না।
+
+একটি বিকল্পই বেছে নিন। নতুন hosting-এ পুরোনো config/uploads দরকার হলে প্রথম deploy-এর আগে পুরোনো `data` folder-এর config.json ও uploads নিরাপদে কপি/মাইগ্রেট করুন অথবা আগের GitHub storage একই repository/branch-এ সংযুক্ত করুন। পুরোনো data মুছবেন না।
+
+৫) Google Login (যদি চালু রাখতে চান)
+------------------------------------
+GOOGLE_CLIENT_ID = আপনার OAuth Web Client ID
+GOOGLE_CLIENT_SECRET = একই OAuth Web Client-এর Client Secret
+GOOGLE_REDIRECT_URI = https://আপনার-নতুন-ডোমেইন/auth/google/callback
+
+Google Cloud Console-এ:
+- Authorized JavaScript origin: https://আপনার-নতুন-ডোমেইন
+- Authorized redirect URI: https://আপনার-নতুন-ডোমেইন/auth/google/callback
+
+পুরোনো Render URL বাদ দিয়ে নতুন domain ব্যবহার করলে Google OAuth settings-এ নতুন origin ও redirect URI যোগ করুন। পুরোনো domain সচল থাকলে সেটি মুছতে হবে না।
+
+CUSTOMER_SECRET
+  ঐচ্ছিক কিন্তু সুপারিশকৃত: দীর্ঘ, random, স্থায়ী secret দিন। Hosting বদলালেও একই value রাখুন। এটি পরিবর্তন করলে আগের customer token/session এবং Google OAuth state invalid হতে পারে।
+  আগে এই variable ব্যবহার না করে থাকলে নতুন একটি secure value দিন এবং ভবিষ্যতে অপরিবর্তিত রাখুন।
+
+৬) ঐচ্ছিক SMS Reader Environment Variables
+------------------------------------------
+SMS_READER_DEVICE_TOKEN = Android SMS Reader app-এর সঙ্গে একই secret token
+SMS_READER_ALLOWED_SENDERS = অনুমোদিত sender ID/shortcode-গুলোর comma-separated তালিকা
+এগুলো শুধু SMS Reader integration ব্যবহার করলে সেট করবেন। sender ID অনুমান করে বসাবেন না।
+
+৭) Supabase-এ Customer Database
+-------------------------------
+Customer account, wallet, deposit, order এবং transaction data Supabase-এ থাকে।
+SUPABASE-SETUP-BN.txt-এ দেওয়া SQL একবার আপনার Supabase project-এ চালাতে হবে।
+নতুন hosting-এ একই Supabase project URL ও একই Secret Key ব্যবহার করলে আগের customer data একই database-এ থাকবে। নতুন/খালি Supabase project ব্যবহার করলে আগের customer data স্বয়ংক্রিয়ভাবে সেখানে আসবে না।
+SUPABASE_SECRET_KEY server-side secret হিসেবে রাখুন।
+
+৮) নতুন Hosting-এ Deploy করার নিরাপদ ধাপ
+---------------------------------------
+1. বর্তমান live site-এর সম্পূর্ণ backup নিন: source files, `data/config.json`, `data/uploads/`, Environment Variables এবং Supabase project credentials।
+2. নতুন hosting-এ একই project files upload বা Git repository connect করুন।
+3. Node.js 20 LTS নির্বাচন করুন।
+4. Install: `npm install`; Start: `npm start`।
+5. উপরের Environment Variables যোগ করুন। FFX-PASS, CUSTOMER_SECRET, SUPABASE_URL, SUPABASE_SECRET_KEY এবং storage configuration-এর value যাচাই করুন।
+6. Persistent volume ব্যবহার করলে DATA_DIR mount করুন; GitHub storage ব্যবহার করলে FFX-G ও FFX-REPO ঠিকমতো দিন।
+7. নতুন domain অনুযায়ী GOOGLE_REDIRECT_URI এবং Google Console OAuth origins/redirect URIs update করুন।
+8. Deploy করুন এবং logs-এ server start ও “Customer accounts storage: Supabase connected” দেখুন।
+9. আগে private/incognito browser-এ website ও `/admin` পরীক্ষা করুন।
+10. Admin login, Site Editor-এর save/upload, customer registration/login, Google login, Add Money request, order flow ও Supabase data যাচাই করুন।
+11. সব ঠিক হওয়ার আগে পুরোনো hosting বা পুরোনো persistent disk বন্ধ/মুছবেন না।
+
+৯) গুরুত্বপূর্ণ সীমাবদ্ধতা
+------------------------
+- “যেকোনো hosting” বলতে যেকোনো Node.js-capable hosting বোঝায়; সব hosting platform Node server চালাতে পারে না।
+- Static-only hosting এই backend project-এর জন্য যথেষ্ট নয়।
+- Customer DB Supabase-এ রাখা হলেও Site Editor config/uploads-এর জন্য Persistent Volume অথবা GitHub-backed storage দরকার।
+- JSON/local file data-সহ একাধিক app instance চালাবেন না; বর্তমান app-এ এক instance ব্যবহার করুন।
+- Hosting provider অনুযায়ী dashboard-এর নাম/ধাপ আলাদা হতে পারে।
+- এই guide deployment compatibility-এর জন্য; payment provider, Google OAuth, database বা business logic বদলায় না।

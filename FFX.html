@@ -1033,6 +1033,23 @@ img{max-width:100%}
 
 
 
+
+<!-- ARiYAN Universal Responsive Layer -->
+<style id="ariyan-universal-responsive">
+*,*::before,*::after{box-sizing:border-box}
+html,body{max-width:100%;min-width:0;overflow-x:clip;-webkit-text-size-adjust:100%}
+img,video,canvas,iframe,svg{max-width:100%}
+img,video{height:auto}
+button,input,select,textarea{max-width:100%;min-width:0}
+button,a{touch-action:manipulation}
+pre,code{overflow-wrap:anywhere}
+h1,h2,h3,h4,p,a,span,label,li{overflow-wrap:break-word}
+main,section,header,footer,nav,article,aside,.container,.wrap,.content,.card,.panel,.modal,.sheet{min-width:0}
+@media(max-width:900px){.container,.wrap,.content,.page,main{max-width:100%}.modal,.dialog,.popup,.sheet{max-width:calc(100vw - 24px)}}
+@media(max-width:600px){body{font-size:14px}button,.btn{max-width:100%;min-height:40px}input,select,textarea{font-size:16px!important;min-width:0}.modal,.dialog,.popup,.sheet{max-width:calc(100vw - 20px);max-height:calc(100dvh - 20px);overflow-y:auto}table{display:block;width:100%;overflow-x:auto}}
+@media(max-width:380px){body{font-size:13px}}
+@supports(padding:max(0px)){body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}}
+</style>
 </head>
 <body>
 <div id="netLoadBar" aria-hidden="true"></div>
