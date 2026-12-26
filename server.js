@@ -1000,6 +1000,29 @@ function activeBanMessage(u) {
 }
 function cleanEmail(v) { return String(v || '').trim().toLowerCase().slice(0, 190); }
 function passHash(pass, salt) { return crypto.scryptSync(String(pass), salt, 64).toString('hex'); }
+// Password recovery OTPs are short-lived, single-use, and kept only in server memory.
+const passwordRecovery = new Map();
+function recoveryDigest(value) { return crypto.createHmac('sha256', CUSTOMER_SECRET).update(String(value)).digest('hex'); }
+function sendRecoveryEmail(to, code) {
+  const apiKey = String(process.env.RESEND_API_KEY || '').trim();
+  const from = String(process.env.RESET_EMAIL_FROM || '').trim();
+  if (!apiKey || !from) return Promise.reject(new Error('Password recovery email is not configured. Set RESEND_API_KEY and RESET_EMAIL_FROM in Render Environment.'));
+  const payload = JSON.stringify({
+    from, to: [to], subject: 'AURA ARiYAN X Topup — Password Reset OTP',
+    html: '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#172033"><h2 style="color:#245fc2">AURA ARiYAN X Topup</h2><p>Your password recovery code is:</p><div style="font-size:32px;font-weight:800;letter-spacing:8px;background:#eef3ff;border-radius:12px;padding:18px;text-align:center;color:#245fc2">' + code + '</div><p>This code expires in <b>60 seconds</b>. You can use it only once. If you did not request this, ignore this email.</p></div>'
+  });
+  return new Promise(function(resolve, reject) {
+    const request = https.request({ hostname:'api.resend.com', path:'/emails', method:'POST', headers:{ 'Authorization':'Bearer '+apiKey, 'Content-Type':'application/json', 'Content-Length':Buffer.byteLength(payload) } }, function(response) {
+      let raw=''; response.setEncoding('utf8'); response.on('data', chunk => raw += chunk);
+      response.on('end', function() {
+        if (response.statusCode < 200 || response.statusCode >= 300) return reject(new Error('Email provider rejected the recovery email ('+response.statusCode+').'));
+        resolve(true);
+      });
+    });
+    request.on('error', reject); request.setTimeout(12000, function(){ request.destroy(new Error('Email provider timeout')); }); request.end(payload);
+  });
+}
+
 function validPass(pass) { return typeof pass === 'string' && pass.length >= 8 && pass.length <= 128; }
 function userTransactions(userId) { return customerDB.transactions.filter(t => t.userId === userId).slice(-100).reverse(); }
 function adminRequired(req) { return isAuthed(req); }
@@ -1261,6 +1284,50 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, 200, { token:customerToken(u.id), user:publicUser(u) });
     }
     if (req.method === 'GET' && pathname === '/api/payment-info') { const ps=Object.assign({},config.paymentSettings||{}); if(ps.walletLogoFile) ps.walletLogoUrl='/uploads/'+ps.walletLogoFile; if(ps.instantLogoFile) ps.instantLogoUrl='/uploads/'+ps.instantLogoFile; ps.walletLogoUrl='/wallet.jpg?v=20261127'; ps.bkashLogoUrl='/bkash-main-logo.jpg?v=20261127'; ps.nagadLogoUrl='/nagad-main-logo.jpg?v=20261127'; ps.bkashTilesBannerUrl='/nagad-send-money.jpg?v=20261127'; ps.nagadTilesBannerUrl='/bkash-send-money.jpg?v=20261127'; ps.addMoneyBannerUrl='/wallet.jpg?v=20261127'; return sendJson(res, 200, { bkash: ps.walletBkashNumber || '', nagad: ps.walletNagadNumber || '', instantBkash: ps.instantBkashNumber || '', instantNagad: ps.instantNagadNumber || '', settings: Object.assign({bkashLogoUrl:'',nagadLogoUrl:'',walletLogoUrl:'',instantLogoUrl:'',addMoneyBannerUrl:'',facebookUrl:'',youtubeUrl:'',howToVideoUrl:'',tileSendUrl:'',tileRechargeUrl:'',tileCashoutUrl:'',tilePaymentUrl:'',tilesBannerUrl:'',bkashTilesBannerUrl:'',nagadTilesBannerUrl:'',bkashInstructions:'',nagadInstructions:'',paymentSelectText:'পেমেন্ট (Payment) নির্বাচন করুন',trxIdTitle:'ট্রানজেকশন আইডি দিন',bkashPaymentSelectText:'পেমেন্ট (Payment) নির্বাচন করুন',nagadPaymentSelectText:'পেমেন্ট (Payment) নির্বাচন করুন',bkashPaymentClickText:'পেমেন্ট-এ ক্লিক করুন।',nagadPaymentClickText:'পেমেন্ট-এ ক্লিক করুন।'},ps), instructions: 'নম্বর ও পেমেন্টের ধরন নিশ্চিত করে টাকা পাঠান। Transaction ID জমা দিন। Admin যাচাই না করা পর্যন্ত ব্যালেন্স যোগ হবে না।' }); }
+    if (req.method === 'POST' && pathname === '/api/auth/password/otp/request') {
+      const body = await readJson(req, 4096), email = cleanEmail(body.email);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(res, 400, { error:'একটি সঠিক Email Address লিখুন।' });
+      const user = customerDB.users.find(x => x.email === email);
+      // Do not reveal whether an email is registered.
+      if (!user) return sendJson(res, 200, { message:'যদি এই Email-এ অ্যাকাউন্ট থাকে, OTP পাঠানো হয়েছে।' });
+      const previous = passwordRecovery.get(email);
+      if (previous && previous.sentAt && Date.now() - previous.sentAt < 60000) {
+        const wait = Math.ceil((60000 - (Date.now() - previous.sentAt)) / 1000);
+        return sendJson(res, 429, { error:'নতুন OTP পাঠানোর আগে '+wait+' সেকেন্ড অপেক্ষা করুন।', retryAfter:wait });
+      }
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+      try { await sendRecoveryEmail(email, code); }
+      catch (error) { console.error('Password recovery email failed:', error.message); return sendJson(res, 503, { error:'এই মুহূর্তে OTP পাঠানো যাচ্ছে না। Email service সেটআপ যাচাই করুন।' }); }
+      passwordRecovery.set(email, { codeHash:recoveryDigest(code), expiresAt:Date.now()+60000, attempts:0, sentAt:Date.now(), resetHash:'', resetExpiresAt:0 });
+      return sendJson(res, 200, { message:'আপনার Email-এ ৬ সংখ্যার OTP পাঠানো হয়েছে।', expiresIn:60 });
+    }
+    if (req.method === 'POST' && pathname === '/api/auth/password/otp/verify') {
+      const body = await readJson(req, 4096), email = cleanEmail(body.email), code = String(body.code || '').trim();
+      const record = passwordRecovery.get(email);
+      if (!record) return sendJson(res, 400, { error:'OTP অনুরোধটি পাওয়া যায়নি। নতুন OTP নিন।' });
+      if (record.attempts >= 3) return sendJson(res, 429, { error:'৩ বার ভুল OTP দেওয়া হয়েছে। OTP বাতিল হয়েছে। নতুন OTP পাঠান।', attemptsLeft:0 });
+      if (Date.now() > record.expiresAt) { passwordRecovery.delete(email); return sendJson(res, 400, { error:'OTP-এর সময় শেষ। নতুন OTP পাঠান।' }); }
+      if (!/^\d{6}$/.test(code) || !safeEq(recoveryDigest(code), record.codeHash)) {
+        record.attempts++;
+        if (record.attempts >= 3) { record.codeHash=''; return sendJson(res, 429, { error:'৩ বার ভুল OTP দেওয়া হয়েছে। OTP বাতিল হয়েছে। নতুন OTP পাঠান।', attemptsLeft:0 }); }
+        return sendJson(res, 400, { error:'OTP সঠিক নয়। আবার চেষ্টা করুন।', attemptsLeft:3-record.attempts });
+      }
+      const resetToken = crypto.randomBytes(32).toString('hex');
+      record.codeHash=''; record.resetHash=recoveryDigest(resetToken); record.resetExpiresAt=Date.now()+5*60*1000; record.verified=true;
+      return sendJson(res, 200, { message:'OTP যাচাই সফল হয়েছে।', resetToken });
+    }
+    if (req.method === 'POST' && pathname === '/api/auth/password/reset') {
+      const body = await readJson(req, 8192), email = cleanEmail(body.email), resetToken = String(body.resetToken || ''), password = String(body.password || '');
+      const record = passwordRecovery.get(email);
+      if (!record || !record.verified || !record.resetHash || Date.now() > record.resetExpiresAt || !safeEq(recoveryDigest(resetToken), record.resetHash)) return sendJson(res, 400, { error:'Password reset session শেষ হয়েছে। আবার OTP যাচাই করুন।' });
+      if (!validPass(password)) return sendJson(res, 400, { error:'নতুন Password কমপক্ষে ৮ অক্ষরের হতে হবে।' });
+      const user = customerDB.users.find(x => x.email === email);
+      if (!user) { passwordRecovery.delete(email); return sendJson(res, 400, { error:'অ্যাকাউন্ট পাওয়া যায়নি।' }); }
+      const salt = crypto.randomBytes(16).toString('hex'); user.salt=salt; user.password=passHash(password, salt);
+      await saveCustomerDB(); passwordRecovery.delete(email);
+      return sendJson(res, 200, { message:'Password সফলভাবে পরিবর্তন হয়েছে। এখন নতুন Password দিয়ে Login করুন।' });
+    }
+
     if (req.method === 'POST' && pathname === '/api/auth/register') {
       const b = await readJson(req, 8192);
       const email = cleanEmail(b.email), name = String(b.name || '').trim().slice(0, 70), phone = String(b.phone || '').trim().slice(0, 24);

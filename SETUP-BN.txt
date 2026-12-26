@@ -20,9 +20,19 @@ Render Environment Variables:
 - GOOGLE_CLIENT_ID = Google Cloud Console OAuth 2.0 Web Client ID
 - GOOGLE_CLIENT_SECRET = একই OAuth Web Client-এর Client Secret (নতুন Redirect login flow-এর জন্য আবশ্যক)
 - GOOGLE_REDIRECT_URI = https://আপনার-Render-ডোমেইন/auth/google/callback (Google Cloud Console-এ Authorized redirect URI-তে হুবহু যোগ করতে হবে; সেট না করলে সার্ভার current host থেকে তৈরি করবে)
+- RESEND_API_KEY = Resend Dashboard থেকে তৈরি করা API Key (Password Recovery OTP email পাঠাতে আবশ্যক)
+- RESET_EMAIL_FROM = Resend-এ verify করা sender address, যেমন AURA ARiYAN X <no-reply@আপনার-verified-domain.com>
+
 
 IMPORTANT - Render storage:
 Render instance-এর local filesystem deploy/restart-এ হারিয়ে যেতে পারে। Render Dashboard-এ Persistent Disk যোগ করে Mount Path `/var/data` দিন এবং `DATA_DIR=/var/data` সেট করুন। এই Persistent Disk না থাকলে customer database হারাতে পারে। Scale to multiple instances করলে JSON-file storage ব্যবহার করবেন না; managed database দরকার।
+
+Password Recovery OTP (নতুন):
+- POST /api/auth/password/otp/request {email} — ৬ সংখ্যার OTP ইমেইল করে; OTP ৬০ সেকেন্ড কার্যকর। একই email-এ ৬০ সেকেন্ডের আগে resend করা যাবে না।
+- POST /api/auth/password/otp/verify {email,code} — সর্বোচ্চ ৩ বার ভুল OTP দেওয়া যাবে; সফল হলে স্বল্পমেয়াদি resetToken ফেরত দেয়।
+- POST /api/auth/password/reset {email,resetToken,password} — যাচাইকৃত OTP-এর resetToken দিয়ে নতুন password সেট করে।
+- Resend Dashboard-এ sender domain verify করে Render Environment-এ RESEND_API_KEY ও RESET_EMAIL_FROM সেট করুন। API key কখনো frontend/GitHub public code-এ রাখবেন না। সেটিংস না থাকলে OTP email পাঠানো যাবে না।
+- OTP ও reset session server memory-তে থাকে; তাই একটি Render instance ব্যবহার করুন এবং deploy/restart হলে চলমান recovery session নতুন করে শুরু করতে হবে।
 
 API endpoints:
 POST /api/auth/register {name,email,password}
